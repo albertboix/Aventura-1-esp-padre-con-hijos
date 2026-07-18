@@ -125,6 +125,8 @@ export async function inicializar() {
             if (window.mapa) {
                 diagnosticarMapa().then(result => {
                     console.log('Diagnóstico del mapa completado con resultado:', result);
+                }).catch(error => {
+                    logger.error('Error al ejecutar el diagnóstico del mapa:', error);
                 });
             } else {
                 console.log('⏳ Mapa aún no disponible, omitiendo diagnóstico desde app.js');
