@@ -21,6 +21,37 @@ import { CONFIG } from './config.js';
 // Alias para mejor legibilidad en el código
 const configGlobal = CONFIG;
 
+/**
+ * Comprueba si un origen (event.origin) es de confianza.
+ * En despliegue (http/https) solo se aceptan mensajes del mismo origen que la
+ * aplicación, evitando la inyección de mensajes desde ventanas de otro origen.
+ * En contexto file:// (origin 'null') no es posible validar el origen, por lo
+ * que se permite para no romper las pruebas locales.
+ * @param {string} origin - Valor de event.origin del mensaje recibido.
+ * @returns {boolean} True si el origen es de confianza.
+ */
+function esOrigenConfiable(origin) {
+    if (typeof window === 'undefined' || !window.location) return true;
+    const origenPropio = window.location.origin;
+    if (!origenPropio || origenPropio === 'null') return true;
+    return origin === origenPropio;
+}
+
+/**
+ * Devuelve el targetOrigin que debe usarse al enviar mensajes con postMessage.
+ * Se usa el origen propio para no difundir los mensajes a ventanas de otro
+ * origen. En contexto file:// (sin origen válido) se recurre a '*' para no
+ * romper las pruebas locales.
+ * @returns {string} Origen de destino seguro.
+ */
+function obtenerOrigenDestino() {
+    if (typeof window !== 'undefined' && window.location &&
+        window.location.origin && window.location.origin !== 'null') {
+        return window.location.origin;
+    }
+    return '*';
+}
+
 // Lista de tipos de mensajes válidos - Usando las constantes estandarizadas
 const TIPOS_MENSAJE_VALIDOS = [
     // SISTEMA
@@ -487,22 +518,23 @@ async function _enviarMensaje(destino, tipo, datos = {}) {
         }
         
         // Enviar mensaje
+        const origenDestino = obtenerOrigenDestino();
         if (destino === 'padre') {
             // Enviar al padre
-            window.parent.postMessage(mensaje, '*');
+            window.parent.postMessage(mensaje, origenDestino);
         } else if (destino === 'todos') {
             // Enviar a todos los iframes
             estado.iframes.forEach(iframe => {
                 const frame = document.getElementById(iframe.id);
                 if (frame && frame.contentWindow) {
-                    frame.contentWindow.postMessage(mensaje, '*');
+                    frame.contentWindow.postMessage(mensaje, origenDestino);
                 }
             });
         } else {
             // Enviar a un iframe específico
             const frame = document.getElementById(destino);
             if (frame && frame.contentWindow) {
-                frame.contentWindow.postMessage(mensaje, '*');
+                frame.contentWindow.postMessage(mensaje, origenDestino);
             } else {
                 throw new Error(`Destino no encontrado: ${destino}`);
             }
@@ -618,6 +650,13 @@ function validarMensaje(msg, source = 'desconocido') {
  * @param {MessageEvent} event - Evento de mensaje.
  */
 function recibirMensaje(event) {
+    // Verificar el origen del mensaje antes de procesarlo (evita inyección
+    // de mensajes desde ventanas de otro origen).
+    if (!esOrigenConfiable(event.origin)) {
+        logger.warn(`[Mensajeria] Mensaje rechazado por origen no confiable: ${event.origin}`);
+        return;
+    }
+
     const mensaje = event.data;
     
     try {
@@ -951,6 +990,11 @@ async function enviarMensajeConACK(destino, tipo, datos = {}, opciones = {}) {
                 
                 // Función que maneja las respuestas con mejor detección
                 const manejadorRespuesta = (event) => {
+                    // Rechazar respuestas de orígenes no confiables
+                    if (!esOrigenConfiable(event.origin)) {
+                        return;
+                    }
+
                     const msg = event.data;
                     
                     // Filtrar mensajes que no son objetos o son externos
@@ -1783,7 +1827,7 @@ export function enviarEventoAHijos(evento, datos) {
     const iframes = document.querySelectorAll('iframe');
     iframes.forEach((iframe) => {
         if (iframe.contentWindow) {
-            iframe.contentWindow.postMessage({ evento, datos }, '*');
+            iframe.contentWindow.postMessage({ evento, datos }, obtenerOrigenDestino());
         }
     });
 }
