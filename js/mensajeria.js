@@ -210,11 +210,11 @@ setInterval(() => {
             }
           }
         })
-        .catch(() => {
+        .catch((error) => {
           // Si aún hay reintentos disponibles, se mantiene en la cola
           if (mensaje.intentos >= opciones.reintentosPendientes || mensaje.intentos > 50) {
             estado.mensajesPendientes.delete(id);
-            logger.warn(`[Mensajeria] Mensaje pendiente ${id} eliminado después de ${mensaje.intentos} intentos`);
+            logger.warn(`[Mensajeria] Mensaje pendiente ${id} eliminado después de ${mensaje.intentos} intentos`, error);
             
             // Si hay callback de error, ejecutarlo
             if (mensaje.onError && typeof mensaje.onError === 'function') {
@@ -224,6 +224,8 @@ setInterval(() => {
                 logger.error('[Mensajeria] Error en callback de error:', e);
               }
             }
+          } else {
+            logger.debug(`[Mensajeria] Reintento fallido para mensaje pendiente ${id} (intento ${mensaje.intentos}), se mantiene en la cola`, error);
           }
         });
       }
@@ -1049,7 +1051,9 @@ async function enviarMensajeConACK(destino, tipo, datos = {}, opciones = {}) {
             }, 'error');
         }
     } catch (e) {
-        // Ignorar errores al registrar métricas
+        // No dejar que un fallo del sistema de monitoreo interrumpa el flujo,
+        // pero registrarlo para no perder la traza del problema.
+        logger.debug('[Mensajeria] No se pudieron registrar las métricas de fallo:', e);
     }
     
     // Si el modo silencioso está activado, devolver un objeto de error detallado
