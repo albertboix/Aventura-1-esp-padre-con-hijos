@@ -23,7 +23,8 @@ app.use((req, res, next) => {
 });
 
 // Middleware para servir archivos estáticos
-app.use(express.static(path.join(__dirname, '../')));
+// dotfiles: 'ignore' evita exponer archivos como .env, .git, etc.
+app.use(express.static(path.join(__dirname, '../'), { dotfiles: 'ignore' }));
 
 // Ruta principal para servir el archivo HTML principal
 app.get('/', (req, res) => {
@@ -31,11 +32,27 @@ app.get('/', (req, res) => {
 });
 
 // Endpoint para manejar mensajes centralizados
-app.post('/mensajeria', express.json(), (req, res) => {
-    const { tipoMensaje, datos } = req.body;
+// Se limita el tamaño del cuerpo para mitigar abusos y se valida la entrada.
+app.post('/mensajeria', express.json({ limit: '10kb' }), (req, res) => {
+    const { tipoMensaje, datos } = req.body || {};
 
-    // Lógica para manejar los mensajes
-    console.log(`[Mensajería] Tipo: ${tipoMensaje}`, datos);
+    // Validar la entrada del usuario antes de procesarla
+    if (typeof tipoMensaje !== 'string' || tipoMensaje.trim() === '') {
+        return res.status(400).json({
+            exito: false,
+            mensaje: 'El campo "tipoMensaje" es requerido y debe ser una cadena no vacía'
+        });
+    }
+    if (datos !== undefined && (typeof datos !== 'object' || datos === null)) {
+        return res.status(400).json({
+            exito: false,
+            mensaje: 'El campo "datos" debe ser un objeto'
+        });
+    }
+
+    // Registrar el mensaje pasando los valores como argumentos separados para
+    // evitar inyección en los logs a través de la entrada del usuario.
+    console.log('[Mensajería] Tipo:', tipoMensaje, datos);
 
     // Respuesta genérica
     res.json({ exito: true, mensaje: 'Mensaje procesado correctamente' });
